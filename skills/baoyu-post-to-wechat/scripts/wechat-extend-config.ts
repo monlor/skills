@@ -203,15 +203,57 @@ function parseWechatExtend(content: string): WechatExtendConfig {
   return config;
 }
 
-export function loadWechatExtendConfig(): WechatExtendConfig {
-  const paths = [
-    path.join(process.cwd(), ".baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"),
-    path.join(
-      process.env.XDG_CONFIG_HOME || path.join(homeDir(), ".config"),
-      "baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"
-    ),
-    path.join(homeDir(), ".baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"),
-  ];
+/**
+ * Home directories of the OS account, independent of $HOME. Node resolves
+ * `os.userInfo().homedir` from the passwd database, but Bun derives it from
+ * $HOME, so also try the platform's conventional home for the user name.
+ */
+function accountHomeDirs(): string[] {
+  const homes: string[] = [];
+  try {
+    const info = os.userInfo();
+    if (info.homedir) homes.push(info.homedir);
+    if (info.username) {
+      if (process.platform === "darwin") homes.push(path.join("/Users", info.username));
+      else if (process.platform === "linux") homes.push(info.username === "root" ? "/root" : path.join("/home", info.username));
+    }
+  } catch {
+    // no passwd entry (e.g. some containers): rely on $HOME only
+  }
+  return homes;
+}
+
+/**
+ * EXTEND.md lookup order (first hit wins): project, XDG, user home.
+ * Agent runtimes often override $HOME with a sandbox directory, so after the
+ * $HOME-based paths we also try the OS account home (see accountHomeDirs),
+ * which is where `~/.config/...` and `~/.baoyu-skills/...` were created.
+ */
+export function getWechatExtendConfigPaths(options: {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  accountHome?: string | string[];
+} = {}): string[] {
+  const cwd = options.cwd ?? process.cwd();
+  const env = options.env ?? process.env;
+  const envHome = env.HOME || env.USERPROFILE || os.homedir();
+  const accountHomes = "accountHome" in options
+    ? [options.accountHome ?? []].flat()
+    : accountHomeDirs();
+  const rel = ["baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md"];
+
+  const paths = [path.join(cwd, ".baoyu-skills", ...rel.slice(1))];
+  if (env.XDG_CONFIG_HOME) paths.push(path.join(env.XDG_CONFIG_HOME, ...rel));
+  for (const home of [envHome, ...accountHomes]) {
+    if (!home) continue;
+    // XDG_CONFIG_HOME, when set, replaces ~/.config (XDG Base Directory spec).
+    if (!env.XDG_CONFIG_HOME) paths.push(path.join(home, ".config", ...rel));
+    paths.push(path.join(home, ".baoyu-skills", ...rel.slice(1)));
+  }
+  return [...new Set(paths)];
+}
+
+export function loadWechatExtendConfig(paths: string[] = getWechatExtendConfigPaths()): WechatExtendConfig {
   for (const p of paths) {
     let content: string;
     try {

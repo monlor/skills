@@ -20,6 +20,7 @@ import {
   type EgoPayload,
 } from "./wechat-ego.ts";
 import { planRoute } from "./wechat-post.ts";
+import { getWechatExtendConfigPaths, loadWechatExtendConfig, resolveAccount } from "./wechat-extend-config.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -185,4 +186,60 @@ test("wechat-post routes methods without changing per-method scripts", () => {
   assert.deepEqual(remote.args, ["post.md", "--theme", "default", "--remote"]);
 
   assert.throws(() => planRoute("api", "image-text", ["n.md"]), /browser or --method ego/);
+});
+
+test("runner focuses the article body via DOM focus, not a center click on ProseMirror", () => {
+  const runner = fs.readFileSync(path.join(__dirname, "wechat-ego-runner.mjs"), "utf8");
+  // A center click can land on WeChat's guide <img> overlay ("<img> intercepts pointer events").
+  assert.doesNotMatch(runner, /\.click\(BODY_EDITOR_SELECTOR\s*,\s*\{\s*label/);
+  assert.match(runner, /async function focusArticleBody\(/);
+  assert.match(runner, /editor\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(runner, /range\.collapse\(true\)/);
+  assert.match(runner, /await focusArticleBody\(editor\);\n/);
+});
+
+test("EXTEND.md lookup falls back to the OS account home when $HOME is a sandbox", () => {
+  const paths = getWechatExtendConfigPaths({
+    cwd: "/work",
+    env: { HOME: "/sandbox" },
+    accountHome: "/Users/me",
+  });
+  assert.deepEqual(paths, [
+    "/work/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/sandbox/.config/baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/sandbox/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/Users/me/.config/baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/Users/me/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+  ]);
+});
+
+test("EXTEND.md lookup keeps the upstream order and honours XDG_CONFIG_HOME", () => {
+  const same = getWechatExtendConfigPaths({ cwd: "/w", env: { HOME: "/h" }, accountHome: "/h" });
+  assert.deepEqual(same, [
+    "/w/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/h/.config/baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/h/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+  ]);
+  const xdg = getWechatExtendConfigPaths({ cwd: "/w", env: { HOME: "/h", XDG_CONFIG_HOME: "/x" }, accountHome: "/h" });
+  assert.deepEqual(xdg, [
+    "/w/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/x/baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+    "/h/.baoyu-skills/baoyu-post-to-wechat/EXTEND.md",
+  ]);
+});
+
+test("~/.config EXTEND.md under the account home resolves default_publish_method", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wechat-xdg-")));
+  try {
+    const accountHome = path.join(root, "account");
+    const file = path.join(accountHome, ".config", "baoyu-skills", "baoyu-post-to-wechat", "EXTEND.md");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "default_publish_method: ego\ndefault_author: Lumzel\n");
+    const paths = getWechatExtendConfigPaths({ cwd: root, env: { HOME: path.join(root, "sandbox") }, accountHome });
+    const resolved = resolveAccount(loadWechatExtendConfig(paths));
+    assert.equal(resolved.default_publish_method, "ego");
+    assert.equal(resolved.default_author, "Lumzel");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

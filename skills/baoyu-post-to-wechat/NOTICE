@@ -5,8 +5,9 @@ Source: https://github.com/JimLiu/baoyu-skills (skills/baoyu-post-to-wechat)
 Revision: bf1ff076e25f8da4a339eb1c8cf03361fea5ea4c (skill version 1.118.2)
 License: MIT, Copyright (c) 2026 Jim Liu, see LICENSE in this directory.
 
-Imported unchanged: SKILL.md (then edited as listed below), references/, scripts/
-(all upstream scripts, tests, package.json and bun.lock are byte-identical).
+Imported: SKILL.md, references/, scripts/. Upstream scripts, tests,
+package.json and bun.lock are byte-identical except scripts/wechat-extend-config.ts
+(see below).
 
 Changes made in monlor/skills:
 - Added scripts/wechat-ego.ts, scripts/wechat-ego-runner.mjs: publish articles
@@ -18,4 +19,8 @@ Changes made in monlor/skills:
 - SKILL.md: documented the `ego` method and router, added the repo's
   "Visual reply" section. references/config/first-time-setup.md and
   references/multi-account.md: listed `ego` as a publishing method.
-- Existing api, remote-api and browser (Chrome CDP) code paths are not modified.
+- scripts/wechat-extend-config.ts: EXTEND.md lookup (getWechatExtendConfigPaths)
+  keeps the upstream order and then also tries the OS account home, because
+  agent runtimes often override $HOME (and Bun's os.userInfo().homedir follows
+  $HOME). Fixes ~/.config/baoyu-skills/... being ignored in such sandboxes.
+- Otherwise the api, remote-api and browser (Chrome CDP) code paths are not modified.

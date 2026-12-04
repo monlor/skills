@@ -240,6 +240,68 @@ async function removeExtraEmptyLineAfterImage(page) {
   }, BODY_EDITOR_SELECTOR);
 }
 
+// Focus the ProseMirror body without a center click: WeChat can lay a guide
+// <img> over the editor that intercepts pointer events ("<img> intercepts
+// pointer events"). Focus programmatically and place a collapsed caret in the
+// first paragraph (or at the end of the editor); fall back to native clicks
+// near the top-left of the first <p> only when DOM focus does not stick.
+async function focusArticleBody(page, { caret = "start" } = {}) {
+  const state = await page.evaluate(({ selector, caret }) => {
+    const editor = document.querySelector(selector);
+    if (!editor) return { ok: false, reason: "editor-missing" };
+    editor.scrollIntoView({ block: "center" });
+
+    // Hide pointer-intercepting overlays sitting above the editor centre.
+    const rect = editor.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + Math.min(rect.height / 2, 40));
+    let overlay = null;
+    if (hit && hit !== editor && !editor.contains(hit) && hit.tagName === "IMG") {
+      hit.style.pointerEvents = "none";
+      overlay = hit.className || hit.getAttribute("src") || "img";
+    }
+
+    editor.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    const range = document.createRange();
+    const firstP = editor.querySelector("p");
+    if (caret === "start" && firstP) {
+      range.selectNodeContents(firstP);
+      range.collapse(true);
+    } else {
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    const active = document.activeElement;
+    const focused = !!active && (active === editor || editor.contains(active));
+    const caretInside = selection.rangeCount > 0 && editor.contains(selection.anchorNode);
+    return { ok: focused && caretInside, focused, caretInside, overlay };
+  }, { selector: BODY_EDITOR_SELECTOR, caret });
+
+  if (state.overlay) log(`Disabled pointer events on overlay: ${state.overlay}`);
+  if (state.ok) return state;
+  if (state.reason === "editor-missing") throw new Error("Body editor not found");
+
+  log(`DOM focus did not stick (${JSON.stringify(state)}); clicking the first paragraph`);
+  const targets = [`${BODY_EDITOR_SELECTOR} p >> nth=0`, BODY_EDITOR_SELECTOR];
+  for (const target of targets) {
+    try {
+      await page.click(target, { position: { x: 8, y: 8 }, force: true, timeout: 3000, label: "focus article body" });
+      const focused = await page.evaluate((selector) => {
+        const editor = document.querySelector(selector);
+        const active = document.activeElement;
+        return !!editor && !!active && (active === editor || editor.contains(active));
+      }, BODY_EDITOR_SELECTOR);
+      if (focused) return { ok: true, via: target };
+    } catch (err) {
+      log(`Click on ${target} failed: ${err?.message || err}`);
+    }
+  }
+  throw new Error(`Body editor could not be focused: ${JSON.stringify(state)}`);
+}
+
 async function insertArticleHtml(page, html, placeholders) {
   const result = await page.evaluate(({ selector, html, placeholders }) => {
     const editor = document.querySelector(selector);
@@ -356,8 +418,8 @@ async function publishArticle(task, home) {
   }
   await sleep(300);
 
-  await editor.click(BODY_EDITOR_SELECTOR, { label: "focus article body" });
-  await sleep(500);
+  await focusArticleBody(editor);
+  await sleep(300);
 
   let insertedImages = 0;
   if (a.html) {
@@ -385,13 +447,14 @@ async function publishArticle(task, home) {
   } else if (a.content) {
     for (const imagePath of a.leadingImages) {
       log(`Uploading image: ${imagePath}`);
+      await focusArticleBody(editor, { caret: "end" });
       await uploadBodyImage(editor, imagePath);
       insertedImages += 1;
       await sleep(800);
       await removeExtraEmptyLineAfterImage(editor);
     }
     log("Typing content...");
-    await editor.click(BODY_EDITOR_SELECTOR, { label: "focus article body" });
+    await focusArticleBody(editor, { caret: "end" });
     const lines = a.content.split("\n");
     for (const [i, line] of lines.entries()) {
       if (line) await editor.keyboard.insertText(line);
