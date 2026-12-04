@@ -1,0 +1,21 @@
+baoyu-post-to-wechat
+====================
+
+Source: https://github.com/JimLiu/baoyu-skills (skills/baoyu-post-to-wechat)
+Revision: bf1ff076e25f8da4a339eb1c8cf03361fea5ea4c (skill version 1.118.2)
+License: MIT, Copyright (c) 2026 Jim Liu, see LICENSE in this directory.
+
+Imported unchanged: SKILL.md (then edited as listed below), references/, scripts/
+(all upstream scripts, tests, package.json and bun.lock are byte-identical).
+
+Changes made in monlor/skills:
+- Added scripts/wechat-ego.ts, scripts/wechat-ego-runner.mjs: publish articles
+  (文章) and image-text posts (贴图/图文) through Ego Lite (`ego-browser nodejs`),
+  reusing the logged-in mp.weixin.qq.com session in Ego Lite.
+- Added scripts/wechat-post.ts: method router for api | remote-api | browser | ego,
+  defaulting to EXTEND.md default_publish_method.
+- Added scripts/wechat-ego.test.ts and references/ego-posting.md.
+- SKILL.md: documented the `ego` method and router, added the repo's
+  "Visual reply" section. references/config/first-time-setup.md and
+  references/multi-account.md: listed `ego` as a publishing method.
+- Existing api, remote-api and browser (Chrome CDP) code paths are not modified.
