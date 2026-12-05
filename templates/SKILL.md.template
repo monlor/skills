@@ -7,6 +7,8 @@ description: "填写这个 skill 完成什么任务，以及何时使用。"
 
 填写预期结果、必要输入及适用边界。
 
+属于某个场景时，这份文件存为 `skills/<包>/<name>/MODE.md`，并在包的 `SKILL.md` 路由表加一行；调用同包其他能力写 “call the Skill tool with "<包>" and args "<mode>"”。只有各场景共用的输出层才作为独立 skill 存为 `skills/<name>/SKILL.md`。
+
 ## 执行方式
 
 写下完成任务所需的关键步骤、决策依据和具体约束。保留用户指定的工具、范围和已有授权；仅在缺失信息影响执行时询问。
@@ -16,3 +18,15 @@ description: "填写这个 skill 完成什么任务，以及何时使用。"
 ## 验证
 
 说明如何用实际任务验证结果，以及失败时应报告哪些未完成事项。发布前替换全部占位内容。
+
+## 可视化回复
+
+给用户的每条回复（提问、结论、计划、交付报告）都用 `answer-me-with-html` skill 生成临时页面：调用 Skill 工具 "answer-me-with-html" 并按它执行，用 `-o ~/.agent-html/<project>/<YYYYMMDD-HHMMSS>-<slug>.html` 写到项目外（`<project>` 是仓库目录名），终端只回复核心结论与页面链接。
+
+需要长期保留的内容是持久文档，用 `project-docs` skill 写：有结构化数据的（术语表、规范、路线图、spec、设计、Issue）写成 `docs/src/` 下的 `.mjs` 并构建到 `docs/`；叙述型的（ADR、调研、不做的事）用 `answer-me-with-html` 直接渲染成 `docs/` 下的页面，不需要 `.mjs`。不在项目里写 `.md` 文件；代码、脚本和配置保持原格式。
+
+用户要幻灯片、PPT 或精美展示页，或需要交互 / 原型 / 一次性编辑器时，改用 `visual-explainer` skill（手写 HTML，要带“复制为 prompt”按钮；PPT 会额外导出 `.pptx`）。
+
+Shape：写明本 skill 的页面用哪些组件，例如 `flow` 画流程、表格列结论、`ask` 让用户做决定。
+
+被其他 skill 调用时，由调用方负责回复。未安装 `answer-me-with-html` 时说明一次，建议执行 `npx skills add monlor/skills --skill answer-me-with-html`，再用纯文本回复。

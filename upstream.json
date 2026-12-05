@@ -1,0 +1,103 @@
+{
+  "$comment": "Upstream sources for third-party skills. Run `node scripts/sync-upstream.mjs` (see AGENTS.md). rev = short commit (git) or version (pypi). Entries with manual:true are only checked; replay their edits by hand.",
+  "entries": [
+    {
+      "id": "answer-me-with-html",
+      "kind": "git", "repo": "https://github.com/qingyuna/answer-me-with-html", "rev": "af0239c",
+      "items": [
+        { "from": "LICENSE", "to": "skills/answer-me-with-html/LICENSE" },
+        { "from": "skills/answer-me-with-html", "to": "skills/answer-me-with-html" }
+      ]
+    },
+    {
+      "id": "ego-browser",
+      "kind": "git", "repo": "https://github.com/citrolabs/ego-lite", "rev": "dca7003",
+      "items": [
+        { "from": "LICENSE", "to": "skills/ego-browser/LICENSE" },
+        { "from": "skills/ego-browser", "to": "skills/ego-browser" }
+      ]
+    },
+    {
+      "id": "excalidraw-diagram-generator",
+      "kind": "git", "repo": "https://github.com/github/awesome-copilot", "rev": "d75c3f5",
+      "tailFrom": ["Output location", "Visual reply"],
+      "items": [
+        { "from": "LICENSE", "to": "skills/excalidraw-diagram-generator/LICENSE" },
+        { "from": "skills/excalidraw-diagram-generator", "to": "skills/excalidraw-diagram-generator", "tail": true,
+          "shape": "a file path and a short description of the diagram" }
+      ]
+    },
+    {
+      "id": "git-commit",
+      "kind": "git", "repo": "https://github.com/github/awesome-copilot", "rev": "d75c3f5",
+      "items": [{ "from": "skills/git-commit", "to": "skills/dev/git-commit", "rename": { "SKILL.md": "MODE.md" },
+        "stripFrontmatter": ["license", "allowed-tools"], "tail": true,
+        "shape": "a table of proposed commits (type, scope, subject, files) and an `ask` panel to approve or regroup" }]
+    },
+    {
+      "id": "darwin-skill",
+      "kind": "git", "repo": "https://github.com/alchaincyf/darwin-skill", "rev": "8a8b662",
+      "tailFrom": ["可视化回复", "Visual reply"],
+      "items": [{ "from": ".", "to": "skills/darwin-skill",
+        "exclude": [".git/**", ".gitignore", ".last-update-check", "README*.md", "assets/**", "docs/**", "showcase.html", "**/*.png", "**/*.gif"],
+        "removeSections": ["版本自检"], "tail": true,
+        "shape": "表格列 9 维评分与前后分差，`ask` 面板做检查点确认，`callout` 报 revert 原因" }]
+    },
+    {
+      "id": "graphify",
+      "kind": "pypi", "pkg": "graphifyy", "rev": "0.9.91",
+      "items": [
+        { "from": "graphify/skill.md", "to": "skills/graphify/SKILL.md", "tail": true,
+          "shape": "`tree` for god nodes and communities, `flow` or `sequence` for a traced path, a table for cohesion scores and token cost" },
+        { "from": "graphify/skills/claude/references", "to": "skills/graphify/references" },
+        { "from": "*.dist-info/licenses/LICENSE", "to": "skills/graphify/LICENSE" },
+        { "from": "*.dist-info/licenses/LICENSE-MIT", "to": "skills/graphify/LICENSE-MIT" },
+        { "from": "*.dist-info/licenses/NOTICE", "to": "skills/graphify/NOTICE" }
+      ]
+    },
+    {
+      "id": "taste-skill",
+      "kind": "git", "repo": "https://github.com/leonxlnx/taste-skill", "rev": "f624f37",
+      "items": [
+        { "from": "LICENSE", "to": "skills/taste/LICENSE" },
+        { "from": "skills/taste-skill", "to": "skills/taste/taste-skill", "rename": { "SKILL.md": "MODE.md" }, "exclude": ["README.md", "evals/**"], "tail": true, "shape": "an `ask` panel for the direction choice, a table for inspector failures and critique scores" },
+        { "from": "skills/gpt-tasteskill", "to": "skills/taste/gpt-tasteskill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel for design choices" },
+        { "from": "skills/redesign-skill", "to": "skills/taste/redesign-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "a table of audit findings (location, problem, fix)" },
+        { "from": "skills/soft-skill", "to": "skills/taste/soft-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel for design choices" },
+        { "from": "skills/minimalist-skill", "to": "skills/taste/minimalist-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel for design choices" },
+        { "from": "skills/brutalist-skill", "to": "skills/taste/brutalist-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel for design choices" },
+        { "from": "skills/stitch-skill", "to": "skills/taste/stitch-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "a table of the design tokens written to DESIGN.md" },
+        { "from": "skills/output-skill", "to": "skills/taste/output-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "no page needed; reply in the terminal" },
+        { "from": "skills/image-to-code-skill", "to": "skills/taste/image-to-code-skill", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "a table of design images and the code sections they map to" },
+        { "from": "skills/imagegen-frontend-web", "to": "skills/taste/imagegen-frontend-web", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel to pick among generated references" },
+        { "from": "skills/imagegen-frontend-mobile", "to": "skills/taste/imagegen-frontend-mobile", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel to pick among generated screens" },
+        { "from": "skills/brandkit", "to": "skills/taste/brandkit", "rename": { "SKILL.md": "MODE.md" }, "tail": true, "shape": "an `ask` panel to pick among generated brand boards" }
+      ]
+    },
+    {
+      "id": "emil-skills",
+      "kind": "git", "repo": "https://github.com/emilkowalski/skills", "rev": "2d22863",
+      "items": [
+        { "from": "LICENSE", "to": "skills/emil-designer/LICENSE" },
+        { "from": "skills/*", "to": "skills/emil-designer/*", "rename": { "SKILL.md": "MODE.md" },
+          "stripFrontmatter": ["disable-model-invocation"], "tail": true, "manual": ["improve-animations"],
+          "shape": "see the existing section; kept as is" }
+      ]
+    },
+    {
+      "id": "opc-skills",
+      "kind": "git", "repo": "https://github.com/ReScienceLab/opc-skills", "rev": "d1949b2",
+      "items": [
+        { "from": "LICENSE", "to": "skills/opc/LICENSE" },
+        { "from": "skills/*", "to": "skills/opc/*", "rename": { "SKILL.md": "MODE.md" }, "exclude": ["**/*.png", ".claude-plugin/**", ".factory-plugin/**", "**/.claude-plugin/**", "**/.factory-plugin/**"],
+          "tail": true, "manual": ["archive"], "shape": "see the existing section; kept as is" }
+      ]
+    },
+    { "id": "mattpocock-skills", "kind": "git", "repo": "https://github.com/mattpocock/skills", "rev": "49dd158", "manual": true },
+    { "id": "impeccable", "kind": "git", "repo": "https://github.com/pbakaus/impeccable", "rev": "2f98774", "manual": true },
+    { "id": "visual-explainer", "kind": "git", "repo": "https://github.com/nicobailon/visual-explainer", "rev": "7163c3e", "manual": true },
+    { "id": "visual-plan", "kind": "git", "repo": "https://github.com/BuilderIO/skills", "rev": "33bd81c", "manual": true },
+    { "id": "openmontage", "kind": "git", "repo": "https://github.com/calesthio/OpenMontage", "rev": "e45f5b1", "manual": true },
+    { "id": "baoyu-post-to-wechat", "kind": "git", "repo": "https://github.com/JimLiu/baoyu-skills", "rev": "bf1ff07", "manual": true }
+  ]
+}
