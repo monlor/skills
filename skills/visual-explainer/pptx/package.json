@@ -1,0 +1,10 @@
+{
+  "name": "visual-explainer-pptx",
+  "private": true,
+  "type": "module",
+  "description": "Dependencies for export.mjs. Run `npm install` in this directory once before exporting.",
+  "dependencies": {
+    "node-html-parser": "^9.0.1",
+    "pptxgenjs": "^4.0.1"
+  }
+}
