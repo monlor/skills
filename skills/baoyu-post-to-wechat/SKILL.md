@@ -230,11 +230,11 @@ ${BUN_X} {baseDir}/scripts/wechat-article.ts --html <html_file>
 
 Parameters and placeholder flow: `references/article-posting.md`.
 
-**Ego method** (accepts `--markdown`, `--html`, or `--title` + `--content`; saves a draft):
+**Ego method** (accepts `--markdown`, `--html`, or `--title` + `--content`; saves a draft; supports native animated `.gif` up to 10 MB, cover image via `--cover` / frontmatter `cover`, and source URL via `--source-url` / frontmatter `source_url`):
 
 ```bash
-${BUN_X} {baseDir}/scripts/wechat-ego.ts article --markdown <markdown_file> --theme <theme> [--color <color>] [--no-cite] [--author <author>] [--summary <summary>]
-${BUN_X} {baseDir}/scripts/wechat-ego.ts article --html <html_file>
+${BUN_X} {baseDir}/scripts/wechat-ego.ts article --markdown <markdown_file> --theme <theme> [--color <color>] [--no-cite] [--author <author>] [--summary <summary>] [--cover <cover_path>] [--source-url <url>]
+${BUN_X} {baseDir}/scripts/wechat-ego.ts article --html <html_file> [--cover <cover_path>] [--source-url <url>]
 ```
 
 Exit code `2` means Ego Lite is not logged in: ask the user to scan the QR code in the Ego Lite window, then rerun with `--space <id>` from the output. Parameters, recovery and internals: `references/ego-posting.md`.
@@ -261,6 +261,9 @@ Report: input type + path; method (for `ego`: task space id and kept editor tab)
 | Multiple images | ✓ (up to 9) | ✓ (inline) | ✓ (inline) | ✓ (inline) | ✓ (inline / up to 9) |
 | Themes | ✗ | ✓ | ✓ | ✓ | ✓ (article) |
 | Auto-generate metadata | ✗ | ✓ | ✓ | ✓ | ✓ |
+| Animated GIFs (body, ≤10 MB) | ✓ | ✗ (API static) | ✗ (API static) | ✗ | ✓ (native `mmbiz_gif`) |
+| Cover image (`--cover` / frontmatter) | ✗ | ✓ | ✓ | ✗ | ✓ |
+| Source URL (`--source-url` / frontmatter) | ✗ | ✓ | ✓ | ✗ | ✓ |
 | Default cover fallback (`imgs/cover.png`) | ✗ | ✓ | ✓ | ✗ | ✗ |
 | Comment control | ✗ | ✓ | ✓ | ✗ | ✗ |
 | Requires Chrome | ✓ | ✗ | ✗ | ✓ | ✗ (Ego Lite) |

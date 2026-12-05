@@ -196,13 +196,138 @@ async function waitFor(check, timeoutMs, intervalMs = 500) {
 // Article (文章)
 // ---------------------------------------------------------------------------
 
+async function bodyUploadedImageCount(page) {
+  return page.evaluate((selector) => {
+    const editor = document.querySelector(selector);
+    if (!editor) return 0;
+    return Array.from(editor.querySelectorAll("img"))
+      .filter((img) => !img.classList.contains("ProseMirror-separator") && /^https?:\/\//i.test(img.getAttribute("src") || ""))
+      .length;
+  }, BODY_EDITOR_SELECTOR);
+}
+
 async function uploadBodyImage(page, filePath) {
-  const before = await bodyImageCount(page);
-  const marked = await markFileInput(page, ['input[type="file"][accept*="image"]']);
+  const before = await bodyUploadedImageCount(page);
+  const marked = await markFileInput(page, [
+    '.tpl_dropdown_menu_item input[type="file"][accept*="image"]',
+    'input[type="file"][accept*="image"]',
+  ]);
   if (!marked) throw new Error("WeChat local image upload input not found");
   await setFilesOnMarkedInput(page, [filePath]);
-  const inserted = await waitFor(async () => (await bodyImageCount(page)) > before, 45_000);
+  const inserted = await waitFor(async () => (await bodyUploadedImageCount(page)) > before, 60_000);
   if (!inserted) throw new Error(`Image upload did not insert into editor: ${filePath}`);
+}
+
+async function uploadArticleCover(page, coverPath) {
+  log(`Uploading cover image: ${coverPath}`);
+  const opened = await page.evaluate(() => {
+    const area = document.querySelector("#js_cover_area");
+    if (!area) return { ok: false, reason: "cover-area-missing" };
+    area.scrollIntoView({ block: "center" });
+    const triggers = Array.from(area.querySelectorAll("a, button, span, div"));
+    const fromLib = triggers.find((el) => (el.textContent || "").trim() === "从图片库选择");
+    if (fromLib) {
+      fromLib.click();
+      return { ok: true, via: "from-library" };
+    }
+    const fallback = area.querySelector(".select-cover__btn, .js_cover_btn, a, button") || area;
+    fallback.click();
+    return { ok: true, via: "fallback" };
+  });
+  if (!opened.ok) throw new Error(`Cover area not found (${opened.reason})`);
+
+  const dialogInputSelectors = [
+    '.weui-desktop-dialog input[type="file"]',
+    '.img_dialog_wrp input[type="file"]',
+    '.js_img_dialog input[type="file"]',
+  ];
+  const inputReady = await waitFor(async () => !!(await markFileInput(page, dialogInputSelectors)), 15_000, 300);
+  if (!inputReady) {
+    // Some layouts require hovering #js_cover_area before clicking 从图片库选择.
+    await page.evaluate(() => {
+      const area = document.querySelector("#js_cover_area");
+      area?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+      area?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      const fromLib = Array.from(document.querySelectorAll("#js_cover_area a, #js_cover_area button, #js_cover_area span"))
+        .find((el) => (el.textContent || "").trim() === "从图片库选择");
+      fromLib?.click();
+    });
+    const retryReady = await waitFor(async () => !!(await markFileInput(page, dialogInputSelectors)), 10_000, 300);
+    if (!retryReady) throw new Error("Cover image dialog file input not found");
+  }
+
+  await setFilesOnMarkedInput(page, [coverPath]);
+
+  const nextReady = await waitFor(async () => page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll(".weui-desktop-dialog button, .weui-desktop-dialog .weui-desktop-btn"));
+    const next = btns.find((b) => (b.textContent || "").trim().includes("下一步") && b.offsetParent !== null);
+    return !!next && !next.disabled && !String(next.className || "").includes("disabled");
+  }), 30_000, 400);
+  if (!nextReady) throw new Error(`Cover upload did not enable "下一步": ${coverPath}`);
+
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll(".weui-desktop-dialog button, .weui-desktop-dialog .weui-desktop-btn"));
+    const next = btns.find((b) => (b.textContent || "").trim().includes("下一步") && b.offsetParent !== null);
+    next?.click();
+  });
+
+  const confirmReady = await waitFor(async () => page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll(".weui-desktop-dialog button, .weui-desktop-dialog .weui-desktop-btn"));
+    return btns.some((b) => /^(确认|完成|确定)$/.test((b.textContent || "").trim()) && b.offsetParent !== null && !b.disabled);
+  }), 15_000, 300);
+  if (!confirmReady) throw new Error('Cover crop dialog did not show "确认" button');
+
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll(".weui-desktop-dialog button, .weui-desktop-dialog .weui-desktop-btn"));
+    const confirm = btns.find((b) => /^(确认|完成|确定)$/.test((b.textContent || "").trim()) && b.offsetParent !== null && !b.disabled);
+    confirm?.click();
+  });
+
+  await waitFor(async () => page.evaluate(() => {
+    const cover = document.querySelector('#js_cover_area .select-cover__preview, #js_cover_area img, #js_cover_area [style*="background-image"]');
+    const val = cover ? (cover.getAttribute("src") || cover.style?.backgroundImage || getComputedStyle(cover).backgroundImage || "") : "";
+    return /mmbiz|http/i.test(val);
+  }), 15_000, 400);
+  await sleep(500);
+  log("Cover image uploaded.");
+}
+
+async function fillSourceUrl(page, sourceUrl) {
+  log(`Setting source URL: ${sourceUrl}`);
+  const clicked = await page.evaluate(() => {
+    const area = document.querySelector("#js_article_url_area");
+    if (!area) return false;
+    area.scrollIntoView({ block: "center" });
+    const trigger = area.querySelector(".js_article_url_allow_click") || area.querySelector("label") || area;
+    trigger.click();
+    return true;
+  });
+  if (!clicked) {
+    log("Source URL area (#js_article_url_area) not found; skipping.");
+    return false;
+  }
+
+  const inputVisible = await waitFor(async () => page.evaluate(() => {
+    const input = document.querySelector('input[name="source_url"]');
+    return !!input && input.offsetParent !== null;
+  }), 10_000, 300);
+  if (!inputVisible) {
+    log('Source URL input (input[name="source_url"]) did not appear; skipping.');
+    return false;
+  }
+
+  await setInputValue(page, ['input[name="source_url"]'], sourceUrl);
+  await sleep(200);
+  await page.evaluate(() => {
+    const input = document.querySelector('input[name="source_url"]');
+    const root = input?.closest(".weui-desktop-dialog, .popover, .dialog_wrp, .js_article_url_dialog") || document;
+    const ok = Array.from(root.querySelectorAll("a, button"))
+      .find((el) => (el.textContent || "").trim() === "确定" && el.offsetParent !== null);
+    ok?.click();
+  });
+  await sleep(400);
+  log("Source URL set.");
+  return true;
 }
 
 async function removeExtraEmptyLineAfterImage(page) {
@@ -467,12 +592,21 @@ async function publishArticle(task, home) {
     await setInputValue(editor, ["#js_description"], a.summary);
     await sleep(300);
   }
+  let coverUploaded = false;
+  if (a.cover) {
+    await uploadArticleCover(editor, a.cover);
+    coverUploaded = true;
+  }
+  let sourceUrlSet = false;
+  if (a.sourceUrl) {
+    sourceUrlSet = await fillSourceUrl(editor, a.sourceUrl);
+  }
   await assertTitle(editor, a.title);
 
   log("Saving as draft...");
   const appmsgid = await saveArticleDraft(editor);
   log(`Draft saved. appmsgid: ${appmsgid}`);
-  return { editor, details: { appmsgid, insertedImages, url: await editor.url() } };
+  return { editor, details: { appmsgid, insertedImages, coverUploaded, sourceUrlSet, url: await editor.url() } };
 }
 
 // ---------------------------------------------------------------------------

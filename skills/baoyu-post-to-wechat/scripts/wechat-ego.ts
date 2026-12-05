@@ -31,6 +31,8 @@ export interface EgoCliArgs {
   content?: string;
   author?: string;
   summary?: string;
+  cover?: string;
+  sourceUrl?: string;
   theme?: string;
   color?: string;
   citeStatus: boolean;
@@ -65,6 +67,8 @@ export interface EgoPayload {
     title: string;
     author: string;
     summary: string;
+    cover?: string;
+    sourceUrl?: string;
     html: string;
     contentImages: ArticleImage[];
     content: string;
@@ -146,6 +150,8 @@ export function parseEgoArgs(argv: string[]): EgoCliArgs {
       case "--content": args.content = take(); break;
       case "--author": args.author = take(); break;
       case "--summary": args.summary = take(); break;
+      case "--cover": args.cover = take(); break;
+      case "--source-url": args.sourceUrl = take(); break;
       case "--theme": args.theme = take(); break;
       case "--color": args.color = take(); break;
       case "--cite": args.citeStatus = true; break;
@@ -326,15 +332,32 @@ function inferContentType(filePath: string): string {
   }
 }
 
-// WeChat body images must be PNG/JPG under 1MB; convert only when needed.
-async function prepareBodyImage(localPath: string, tempDir: string): Promise<string> {
-  const { prepareWechatBodyImageUpload } = await import("./wechat-image-processor.ts");
+export const WECHAT_WEB_GIF_MAX_SIZE = 10 * 1024 * 1024; // 10MB (WeChat web editor limit)
+
+// WeChat's web editor natively supports animated GIFs (up to 10MB) as mmbiz_gif.
+// Keep GIFs untouched so animation is preserved; convert/compress other images as needed.
+export async function prepareEgoBodyImage(localPath: string, tempDir: string): Promise<string> {
+  const { detectImageFormatFromBuffer, prepareWechatBodyImageUpload } = await import("./wechat-image-processor.ts");
   const buffer = fs.readFileSync(localPath);
+  const ext = path.extname(localPath).toLowerCase();
+  const detected = detectImageFormatFromBuffer(buffer);
+  const isGif = detected?.fileExt === ".gif" || ext === ".gif";
+
+  if (isGif) {
+    if (buffer.length > WECHAT_WEB_GIF_MAX_SIZE) {
+      throw new Error(
+        `Animated GIF ${path.basename(localPath)} is ${(buffer.length / 1024 / 1024).toFixed(2)}MB, exceeding WeChat's 10MB web editor limit. Compress it (e.g. with gifski/gifsicle) instead of flattening it to a static image.`,
+      );
+    }
+    console.error(`[wechat-ego] Keeping animated GIF untouched: ${path.basename(localPath)} (${(buffer.length / 1024 / 1024).toFixed(2)}MB)`);
+    return localPath;
+  }
+
   const prepared = await prepareWechatBodyImageUpload({
     buffer,
     filename: path.basename(localPath),
-    contentType: inferContentType(localPath),
-    fileExt: path.extname(localPath).toLowerCase(),
+    contentType: detected?.contentType || inferContentType(localPath),
+    fileExt: detected?.fileExt || ext,
     fileSize: buffer.length,
   });
   if (!prepared.wasProcessed) return localPath;
@@ -344,8 +367,16 @@ async function prepareBodyImage(localPath: string, tempDir: string): Promise<str
   return out;
 }
 
+// WeChat cover modal accepts PNG/JPG/GIF/BMP/WebP natively; only validate existence here.
+async function prepareCoverImage(localPath: string): Promise<string> {
+  if (!fs.existsSync(localPath)) {
+    throw new Error(`Cover image not found: ${localPath}`);
+  }
+  return localPath;
+}
+
 function renderMarkdown(args: EgoCliArgs, markdownPath: string): {
-  title: string; author: string; summary: string; htmlPath: string;
+  title: string; author: string; summary: string; cover?: string; sourceUrl?: string; htmlPath: string;
   contentImages: Array<{ placeholder: string; localPath: string }>;
 } {
   const { cmd, prefix } = bunCommand();
@@ -359,12 +390,14 @@ function renderMarkdown(args: EgoCliArgs, markdownPath: string): {
   return JSON.parse(result.stdout);
 }
 
-function htmlMeta(html: string): { title: string; author: string; summary: string } {
+function htmlMeta(html: string): { title: string; author: string; summary: string; cover: string; sourceUrl: string } {
   const pick = (re: RegExp) => html.match(re)?.[1]?.trim() || "";
   return {
     title: pick(/<title>([^<]+)<\/title>/i),
     author: pick(/<meta\s+name=["']author["']\s+content=["']([^"']+)["']/i),
     summary: pick(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i),
+    cover: pick(/<meta\s+name=["']cover["']\s+content=["']([^"']+)["']/i),
+    sourceUrl: pick(/<meta\s+name=["'](?:source_url|sourceUrl)["']\s+content=["']([^"']+)["']/i),
   };
 }
 
@@ -418,6 +451,8 @@ export async function buildPayload(args: EgoCliArgs, now = new Date()): Promise<
   let title = args.title || "";
   let author = args.author || "";
   let summary = args.summary || "";
+  let cover = args.cover ? absolute(args.cover) : "";
+  let sourceUrl = args.sourceUrl || "";
   let html = "";
   let rawImages: Array<{ placeholder: string; localPath: string }> = [];
 
@@ -428,6 +463,10 @@ export async function buildPayload(args: EgoCliArgs, now = new Date()): Promise<
     title ||= parsed.title;
     author ||= parsed.author;
     summary ||= parsed.summary;
+    if (!cover && parsed.cover && !/^https?:\/\//i.test(parsed.cover)) {
+      cover = path.isAbsolute(parsed.cover) ? parsed.cover : path.resolve(path.dirname(mdPath), parsed.cover);
+    }
+    sourceUrl ||= parsed.sourceUrl || "";
     html = fs.readFileSync(parsed.htmlPath, "utf-8");
     rawImages = parsed.contentImages;
   } else if (args.htmlFile) {
@@ -438,6 +477,10 @@ export async function buildPayload(args: EgoCliArgs, now = new Date()): Promise<
     title ||= meta.title;
     author ||= meta.author;
     summary ||= meta.summary;
+    if (!cover && meta.cover && !/^https?:\/\//i.test(meta.cover)) {
+      cover = path.isAbsolute(meta.cover) ? meta.cover : path.resolve(path.dirname(htmlPath), meta.cover);
+    }
+    sourceUrl ||= meta.sourceUrl || "";
     rawImages = htmlLocalImages(html);
   } else if (!args.content) {
     throw new Error("Either --markdown, --html, or --title + --content is required");
@@ -447,21 +490,33 @@ export async function buildPayload(args: EgoCliArgs, now = new Date()): Promise<
   if (!title) throw new Error("Title is required (frontmatter, H1, <title>, or --title)");
   if (title.length > 64) throw new Error(`Title too long: ${title.length} chars (max 64)`);
 
+  const resolvedCover = cover ? await prepareCoverImage(cover) : undefined;
+
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-ego-images-"));
   const contentImages: ArticleImage[] = [];
   for (const img of rawImages) {
     const localPath = absolute(img.localPath);
     if (!fs.existsSync(localPath)) throw new Error(`Body image not found: ${localPath}`);
-    contentImages.push({ placeholder: img.placeholder, localPath, uploadPath: await prepareBodyImage(localPath, tempDir) });
+    contentImages.push({ placeholder: img.placeholder, localPath, uploadPath: await prepareEgoBodyImage(localPath, tempDir) });
   }
   const leadingImages: string[] = [];
   if (!html) {
-    for (const img of args.images) leadingImages.push(await prepareBodyImage(absolute(img), tempDir));
+    for (const img of args.images) leadingImages.push(await prepareEgoBodyImage(absolute(img), tempDir));
   }
 
   return {
     ...base,
-    article: { title, author, summary, html, contentImages, content: html ? "" : (args.content || ""), leadingImages },
+    article: {
+      title,
+      author,
+      summary,
+      ...(resolvedCover ? { cover: resolvedCover } : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      html,
+      contentImages,
+      content: html ? "" : (args.content || ""),
+      leadingImages,
+    },
   };
 }
 
@@ -489,6 +544,7 @@ function summarize(payload: EgoPayload): Record<string, unknown> {
     const a = payload.article;
     return {
       mode: payload.mode, title: a.title, author: a.author || undefined, summary: a.summary || undefined,
+      cover: a.cover || undefined, sourceUrl: a.sourceUrl || undefined,
       htmlLength: a.html.length, contentImages: a.contentImages.length, leadingImages: a.leadingImages.length,
       spaceId: payload.spaceId, keep: payload.keep,
     };
@@ -518,6 +574,8 @@ Article options:
   --markdown <path>    Markdown file, rendered by md-to-wechat.ts
   --html <path>        Pre-rendered HTML file
   --title/--author/--summary <text>
+  --cover <path>       Cover image (头图, 2.35:1 recommended; also read from frontmatter cover)
+  --source-url <url>   Original article link (原文链接; also read from frontmatter source_url)
   --theme <name>       default | grace | simple | modern
   --color <name|hex>   Primary color
   --no-cite            Keep external links inline

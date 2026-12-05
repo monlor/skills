@@ -29,6 +29,8 @@ interface ParsedResult {
   title: string;
   author: string;
   summary: string;
+  cover?: string;
+  sourceUrl?: string;
   htmlPath: string;
   contentImages: ImageInfo[];
 }
@@ -57,6 +59,18 @@ export async function convertMarkdown(
   if (!summary) {
     summary = extractSummaryFromBody(body, 120);
   }
+
+  const rawCover = stripWrappingQuotes(frontmatter.cover ?? "")
+    || stripWrappingQuotes(frontmatter.coverImage ?? "")
+    || stripWrappingQuotes(frontmatter.featureImage ?? "")
+    || stripWrappingQuotes(frontmatter.banner ?? "");
+  const cover = rawCover
+    ? (/^https?:\/\//i.test(rawCover) || path.isAbsolute(rawCover) ? rawCover : path.resolve(baseDir, rawCover))
+    : "";
+  const sourceUrl = stripWrappingQuotes(frontmatter.source_url ?? "")
+    || stripWrappingQuotes(frontmatter.sourceUrl ?? "")
+    || stripWrappingQuotes(frontmatter.original_url ?? "")
+    || stripWrappingQuotes(frontmatter.originalUrl ?? "");
 
   const { markdown: mermaidProcessedBody, images: mermaidImages } =
     await preprocessMermaidInMarkdown(body, {
@@ -105,6 +119,8 @@ export async function convertMarkdown(
     title,
     author,
     summary,
+    ...(cover ? { cover } : {}),
+    ...(sourceUrl ? { sourceUrl } : {}),
     htmlPath,
     contentImages,
   };

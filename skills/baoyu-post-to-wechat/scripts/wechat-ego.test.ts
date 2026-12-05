@@ -15,8 +15,10 @@ import {
   parseEgoArgs,
   parseEgoResult,
   parseImageTextMarkdown,
+  prepareEgoBodyImage,
   resolveEgoBin,
   toSafeJsLiteral,
+  WECHAT_WEB_GIF_MAX_SIZE,
   type EgoPayload,
 } from "./wechat-ego.ts";
 import { planRoute } from "./wechat-post.ts";
@@ -242,4 +244,78 @@ test("~/.config EXTEND.md under the account home resolves default_publish_method
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("parseEgoArgs accepts --cover and --source-url for article mode", () => {
+  const args = parseEgoArgs([
+    "article", "post.md", "--cover", "./cover.png", "--source-url", "https://www.lumzel.app/zh/blog/demo/",
+  ]);
+  assert.equal(args.cover, "./cover.png");
+  assert.equal(args.sourceUrl, "https://www.lumzel.app/zh/blog/demo/");
+});
+
+test("prepareEgoBodyImage keeps animated GIFs untouched under 10MB and rejects >10MB GIFs", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-ego-gif-"));
+  try {
+    const smallGif = path.join(dir, "demo.gif");
+    // Minimal GIF89a header + trailer
+    const gifBytes = Buffer.from("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b", "hex");
+    fs.writeFileSync(smallGif, gifBytes);
+
+    const kept = await prepareEgoBodyImage(smallGif, dir);
+    assert.equal(kept, smallGif);
+
+    const oversizedGif = path.join(dir, "huge.gif");
+    const huge = Buffer.alloc(WECHAT_WEB_GIF_MAX_SIZE + 16);
+    gifBytes.copy(huge, 0);
+    fs.writeFileSync(oversizedGif, huge);
+    await assert.rejects(() => prepareEgoBodyImage(oversizedGif, dir), /10MB web editor limit/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("buildPayload resolves cover, source_url, and animated GIF body images for HTML articles", async (t) => {
+  const dir = isolateConfig(t);
+  const coverPath = path.join(dir, "cover.png");
+  const gifPath = path.join(dir, "demo.gif");
+  fs.writeFileSync(coverPath, Buffer.from("89504e470d0a1a0a", "hex"));
+  fs.writeFileSync(gifPath, Buffer.from("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b", "hex"));
+  fs.writeFileSync(
+    path.join(dir, "post.html"),
+    `<html><head><title>GIF & Cover</title><meta name="cover" content="./cover.png"><meta name="source_url" content="https://example.com/post"></head><body><div id="output"><img src="WECHATIMGPH_1" data-local-path="${gifPath}"></div></body></html>`,
+  );
+
+  const payload = await buildPayload(parseEgoArgs(["article", "post.html"]));
+  assert.equal(payload.article!.cover, coverPath);
+  assert.equal(payload.article!.sourceUrl, "https://example.com/post");
+  assert.equal(payload.article!.contentImages.length, 1);
+  assert.equal(payload.article!.contentImages[0]!.uploadPath, gifPath);
+});
+
+test("runner includes cover upload and source URL helpers and valid syntax", () => {
+  const runner = fs.readFileSync(path.join(__dirname, "wechat-ego-runner.mjs"), "utf8");
+  assert.match(runner, /async function uploadArticleCover\(/);
+  assert.match(runner, /async function fillSourceUrl\(/);
+  assert.match(runner, /#js_cover_area/);
+  assert.match(runner, /#js_article_url_area/);
+  assert.doesNotThrow(() => new vm.Script(`(async () => {\n${buildEgoScript({
+    mode: "article",
+    spaceId: null,
+    spaceName: "test",
+    profileId: null,
+    loginWaitMs: 1000,
+    keep: "editor",
+    article: {
+      title: "t",
+      author: "a",
+      summary: "s",
+      cover: "/tmp/cover.png",
+      sourceUrl: "https://example.com",
+      html: "<p>hi</p>",
+      contentImages: [],
+      content: "",
+      leadingImages: [],
+    },
+  })}\n})`));
 });
